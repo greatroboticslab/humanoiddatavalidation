@@ -14,6 +14,10 @@ touching code. `${name}` placeholders are filled in by `llm.prompt()`.
 `subtask_check.txt` gets the frames AND the speech of the subtask's own time range and answers YES / PARTLY / NO:
 lenient about wording (a task that says "observe X" matches if X is said; extra content in the window does not
 count against it) and strict about facts (a different crop, tool, number, name or step makes it PARTLY).
+It also tells the model that on-screen text in the frames is only a fragment of what is said, that long-lived
+overlays (disclaimers, tickers, banners) are not the topic, and how to tell "(nothing is said in this range)" from
+"(unknown: this video has no transcript)": an unknown transcript is never a reason for NO or PARTLY by itself.
+A video with sound is never judged without its transcript: if speech-to-text fails, the job fails and can be retried.
 Whenever a subtask is not YES it must give a `correct_task`; `precheck_answer_format.txt` likewise requires a
 `correct_task` for every problem.
 

@@ -52,7 +52,7 @@ def main():
         ("W5A6cwxYMSM", "Notice the robot picking only ripe strawberries with precision.", (130, 180)),
         ("W5A6cwxYMSM", "Look at the harvester picking and transporting Kiwi fruits.", (175, 215)),
         ("W5A6cwxYMSM", "Notice the UAVs being used for precise pesticide spraying.", (540, 580)),
-        ("8NS1330coc4", "Prepare a bed for growing onions, beans, and other vegetables.", (1700, 1790)),
+        ("8NS1330coc4", "Prepare a bed for growing onions, beans, and other vegetables.", (900, 960)),  # said at 0:15:28 (whisper-base); the dataset says 927 s too
         ("ZR0PUHxyz0c", "Watch the engine and wet clutch assembly in action for extra cutting power.", (25, 70)),
     ]
     for vid, text, (lo, hi) in LOCATE_CASES:

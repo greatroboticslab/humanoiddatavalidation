@@ -33,8 +33,13 @@ def main():
             super().__init__("try later")
             self.retry_at = retry_at
 
-    def run(vid, force, delete_after):
+    def run(vid, force, delete_after, should_stop):
         ran.append(vid)
+        if vid.startswith("long"):  # works in small steps and checks for Stop between them, like the real validation
+            for _ in range(250):
+                if should_stop():
+                    raise RuntimeError("stopped by the user")
+                time.sleep(0.02)
         gate.wait(5)
         if vid == "slow":
             slow_gate.wait(5)
@@ -85,6 +90,21 @@ def main():
           wait(lambda: any(i["video_id"] == "never" and i["status"] == "error" for i in q.list()))
           and ran.count("never") == 1 + jobqueue.MAX_WAITS)
     check("clear finished keeps nothing finished", wait(lambda: all(i["status"] != "running" for i in q.list())) and q.clear_finished() >= 2)
+
+    # Stop: queued jobs leave the queue, a running job stops at its next check and is listed as "stopped"
+    q.add(["long", "longB", "waiting"])  # both workers busy with long jobs, so "waiting" stays queued
+    wait(lambda: sum(i["status"] == "running" for i in q.list()) == 2)
+    ids = {i["video_id"]: i["id"] for i in q.list()}
+    t0 = time.time()
+    r = q.stop([ids["long"], ids["waiting"]])
+    check("stop: one queued job cancelled, one running job asked to stop", r == {"cancelled": 1, "stopping": 1})
+    check("stop: it stops within a moment and is marked stopped",
+          wait(lambda: any(i["video_id"] == "long" and i["status"] == "stopped" for i in q.list())) and time.time() - t0 < 2)
+    check("stop: a queued job is removed and never runs", "waiting" not in ran and all(i["video_id"] != "waiting" for i in q.list()))
+    check("stop: other jobs keep running", wait(lambda: any(i["video_id"] == "longB" and i["status"] == "done" for i in q.list()), timeout=8))
+    st = {i["video_id"]: i for i in q.list()}
+    check("stop: a stopped job can be retried", q.retry(st["long"]["id"]) and wait(lambda: ran.count("long") == 2))
+    wait(lambda: all(i["status"] != "running" for i in q.list()), timeout=10)
 
     # restart: a job that was running when the server stopped is queued again and finishes
     with open(path, "w", encoding="utf-8") as f:

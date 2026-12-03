@@ -2,21 +2,25 @@
 Survives page changes (it lives in the server) and server restarts (it is saved to work/queue.json)."""
 import json, os, threading, time, uuid
 
-STATUSES = ("queued", "running", "done", "error")
+STATUSES = ("queued", "running", "done", "error", "stopped")
 MAX_WAITS = 3  # a job whose error says "retry at <time>" (e.g. YouTube asked to slow down) waits at most this often
 
 
 class JobQueue:
     def __init__(self, path, run, workers=2):
-        """run(video_id, force, delete_after) -> {"verdict", "summary"}; called on a worker thread.
+        """run(video_id, force, delete_after, should_stop) -> {"verdict", "summary"}; called on a worker thread.
+        should_stop() turns True once the user stops the job: run should then give up (raise) at its next check.
         If run raises an error with a retry_at time, the job waits in the queue until then and runs again."""
         self.path, self.run = path, run
         self.lock = threading.Lock()
         self.wake = threading.Condition(self.lock)
         self.items = self._load()
-        for it in self.items:  # a restart interrupted these: do them again
+        for it in self.items:  # a restart interrupted these: do them again (unless the user had stopped them)
             if it["status"] == "running":
-                it.update(status="queued", started=None, verdict=None, summary="", error="")
+                if it.pop("stop", False):
+                    it.update(status="stopped", finished=time.time())
+                else:
+                    it.update(status="queued", started=None, verdict=None, summary="", error="")
         self._save()
         for _ in range(workers):
             threading.Thread(target=self._worker, daemon=True).start()
@@ -68,10 +72,26 @@ class JobQueue:
             self._save()
             return "removed"
 
+    def stop(self, item_ids):
+        """Stop jobs: a queued job is taken out of the queue; a running one stops at its next check and is then
+        listed as "stopped" (nothing half-done is saved). Returns how many of each."""
+        ids, cancelled, stopping = set(item_ids), 0, 0
+        with self.lock:
+            for it in [x for x in self.items if x["id"] in ids]:
+                if it["status"] == "queued":
+                    self.items.remove(it)
+                    cancelled += 1
+                elif it["status"] == "running" and not it.get("stop"):
+                    it["stop"] = True
+                    stopping += 1
+            self._save()
+            self.wake.notify_all()
+        return {"cancelled": cancelled, "stopping": stopping}
+
     def retry(self, item_id):
         with self.lock:
             it = next((x for x in self.items if x["id"] == item_id), None)
-            if not it or it["status"] not in ("error", "done"):
+            if not it or it["status"] not in ("error", "done", "stopped"):
                 return False
             if any(x["video_id"] == it["video_id"] and x["status"] in ("queued", "running") for x in self.items):
                 return False  # the same video is already queued or validating in another job
@@ -106,12 +126,14 @@ class JobQueue:
         while True:
             it = self._next()
             try:
-                res = self.run(it["video_id"], it["force"], it["delete_after"])
+                res = self.run(it["video_id"], it["force"], it["delete_after"], lambda: bool(it.get("stop")))
                 upd = dict(status="done", verdict=res.get("verdict"), summary=res.get("summary", ""),
                            not_before=None, note="", finished=time.time())
             except Exception as e:  # one failed video never stops the queue
                 retry_at = getattr(e, "retry_at", None)
-                if retry_at and it.get("waits", 0) < MAX_WAITS:  # temporary: back in the queue until then
+                if it.get("stop"):  # the user stopped it
+                    upd = dict(status="stopped", not_before=None, note="", finished=time.time())
+                elif retry_at and it.get("waits", 0) < MAX_WAITS:  # temporary: back in the queue until then
                     upd = dict(status="queued", started=None, not_before=retry_at, waits=it.get("waits", 0) + 1,
                                note=str(e)[:400])
                 else:
@@ -119,6 +141,7 @@ class JobQueue:
                                finished=time.time())
             with self.lock:
                 if it in self.items:  # (it is the same dict object held in self.items)
+                    it.pop("stop", None)
                     it.update(**upd)
                     self._save()
                     self.wake.notify_all()

@@ -137,9 +137,9 @@ def storage_delete():
     return jsonify({"deleted": len(targets), "freed_bytes": freed, **media.usage()})
 
 
-def _validate(vid, force, delete_after):
+def _validate(vid, force, delete_after, should_stop=None):
     """One queue job: the full validation of one video (YouTube info + frames + speech -> one verdict)."""
-    r = pipeline.validate(vid, force, delete_after)
+    r = pipeline.validate(vid, force, delete_after, should_stop=should_stop)
     return {"verdict": r.get("verdict") or "ERROR", "summary": "; ".join(r.get("reasons", []))}
 
 
@@ -163,7 +163,7 @@ def queue_list():
     titles = {it["video_id"]: summary(it["video_id"])["title"] for it in items if valid(it["video_id"])}
     for it in items:
         it["title"] = titles.get(it["video_id"], it["video_id"])
-    counts = {s: sum(1 for it in items if it["status"] == s) for s in ("queued", "running", "done", "error")}
+    counts = {s: sum(1 for it in items if it["status"] == s) for s in ("queued", "running", "done", "error", "stopped")}
     return jsonify({"items": items, "counts": counts})
 
 
@@ -171,6 +171,13 @@ def queue_list():
 def queue_remove(item_id):
     r = QUEUE.remove(item_id)
     return (jsonify({"result": r}), 200) if r == "removed" else (jsonify({"error": r}), 409 if r == "running" else 404)
+
+
+@app.post("/api/queue/stop")
+def queue_stop():
+    """Stop jobs. Body: {"ids": [job ids]}. Queued ones leave the queue; running ones stop at their next step."""
+    body = request.get_json(force=True) or {}
+    return jsonify(QUEUE.stop(body.get("ids") or []))
 
 
 @app.post("/api/queue/<item_id>/retry")

@@ -1,6 +1,6 @@
 # Subtask check: planted-error self-test
 
-20 subtasks the judge said MATCH, from 12 videos. Model: vllm / Qwen/Qwen3.8-27B. Errors: 0.
+20 subtasks the judge said MATCH, from 15 videos. Model: vllm / Qwen/Qwen3.8-27B. Errors: 0.
 
 | Planted error | Expected | Caught |
 |---|---|---|
@@ -14,9 +14,9 @@
 
 ## Example corrections (task from an unrelated video)
 
-- `14OIYdMNHS4` T3.2 (real: "Outline the regulatory and compliance steps required for an edible insect business."), planted "Describe the characteristics and advantages of tower systems for growing herbs, strawberries, and leafy greens." -> correct: "Describe the regulatory compliance and product development considerations for edible insect businesses."
-- `G10TaIvf7So` T3.1 (real: "Explain how increasing the demand for agricultural crops to double as the world's population grows will require increased GAPs and effective input use."), planted "Demonstrate starting the engine and engaging the blade." -> correct: "Show a field of crops while discussing Good Agricultural Practices and smallholder productivity."
-- `fG6mILlAenQ` T2.1 (real: "Note that Chinampas resulted in highly productive soil, increasing crop yields significantly."), planted "Note the significant benefits of precision farming, including reduced waste, environmental impact, and higher yields." -> correct: "Note the method used by Aztec farmers to construct their gardens, which involved piling mud and decaying vegetation to create highly productive soil."
-- `-m1yW5F41Rs` T1.2 (real: "Note the forest walk with the narrator and a sister."), planted "Describe the concept of building a restaurant that sources directly from local farms." -> correct: "Mention the wildlife, such as elephants and snakes, seen during the visit to the island."
-- `dmnBrbg3fvQ` T1.3 (real: "Describe the use of 0% interest credit cards to buy greenhouses and the strategy of using statement credits."), planted "Explain how vertical hydroponic farming optimizes space and resource use." -> correct: "Explain how to fund greenhouse construction using 0% interest business credit cards."
-- `YwZtvMELRrM` T1.2 (real: "Describe the benefits of high moisture hay versus dry hay."), planted "Note the significant benefits of precision farming, including reduced waste, environmental impact, and higher yields." -> correct: "Note the benefits of high moisture hay, including nutrient retention and protection from weather."
+- `-Wfvq-j5Lmk` T1.1 (real: "Emphasize the need to enable farmers to aggressively implement programs focused on carbon drawdown."), planted "Highlight the trend of future-driven investors channeling funds into vertical farming or precision agriculture." -> correct: "Highlight the importance of focusing on real carbon outcomes, such as drawn-down carbon and low carbon intensity, for farmers."
+- `78_1abjPvHk` T1.2 (real: "Describe the eco-friendly methods used in sustainable farming, such as crop rotation and natural fertilizers."), planted "Explain the injection method of vaccination." -> correct: "Introduce sustainable farming practices and their benefits for the environment."
+- `7FaHGqVmAag` T2.2 (real: "Describe high pressure aeroponics and its benefits."), planted "See the mention of irrigation systems, drought-resistant seeds, and greenhouse operations becoming essential." -> correct: "See the explanation of how the closed misting system reduces evaporation and allows roots to absorb nutrients efficiently due to oxygen exposure."
+- `14OIYdMNHS4` T3.2 (real: "Outline the regulatory and compliance steps required for an edible insect business."), planted "Point out the grass seeds on top of the clover after the plants have gone to seed." -> correct: "Explain the regulatory compliance requirements for edible insect businesses, including food safety and labeling."
+- `-pgaBJv-L7A` T1.2 (real: "Note the significant benefits of precision farming, including reduced waste, environmental impact, and higher yields."), planted "Detail how AI can be used for weather forecasting to aid in planning farming activities." -> correct: "Describe how precision farming uses GPS and data analytics to improve crop yields and reduce waste."
+- `78_1abjPvHk` T5.3 (real: "Urge to subscribe for more eco-friendly insights and share the message."), planted "Focus on the personal favorite, dwarf cherry tomatoes, as a recommended indoor plant." -> correct: "Encourage viewers to subscribe and share the video to help build a sustainable future."

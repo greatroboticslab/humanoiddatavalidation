@@ -5,15 +5,32 @@ Speech in the same time range (${speech_source}):
 The dataset says this is what happens in that time range:
   "${text}"
 
-Using BOTH the frames and the speech, decide whether the task happens in this part of the video.
+Decide whether the task happens in this part of the video, using the frames AND the speech together. Most tasks
+describe what the speaker says, so the speech is usually the main evidence; the frames show the setting and anything
+that is demonstrated.
   YES    = the task's content is shown and/or said here. It is enough that it happens in part of the range; other
-           things may happen too. Paraphrase is fine, and the task's verb ("observe", "describe", "note", "mention")
-           does not matter: a task that says "observe X" matches if X is said, and "explain X" matches if X is shown.
-  PARTLY = related, but a specific fact in the task is different or missing here (a different crop, tool, number,
-           name, place or step), or only part of what the task describes happens here.
+           things may happen too. Said is enough: if the speech says it, it is YES even when the frames show
+           something else at that moment (the camera often shows other things while someone talks).
+  PARTLY = related, but a specific fact in the task is different here (a different crop, animal, tool, number,
+           name, place or step), or the task states a specific number, name or place that is neither shown nor said
+           here, or only part of what the task describes happens here and the rest is clearly about something else.
   NO     = what is shown and said here is about something else.
-Be strict about facts and lenient about wording. Do not judge whether the task is a good task; only whether it
-matches what is going on here.
+
+How to read the evidence:
+- Be strict about facts and lenient about wording. Paraphrase is fine, and the task's verb does not matter (observe,
+  note, mention, highlight, describe, explain, list, summarize, emphasize, recommend): "observe X" matches if X is
+  said, and "explain X" matches if X is shown. General framing words in the task ("the importance of", "the
+  benefits of", "the role of", "the steps to") do not have to be said literally; a reason or goal in the task that
+  fits what is said and is not contradicted is fine.
+- The frames are snapshots a few seconds apart. Text on screen in them (subtitles, word-by-word captions, slide
+  titles) is only a fragment of what is said: a word missing from those fragments is NOT evidence that it was not said.
+- Ignore on-screen text that stays up regardless of the content: disclaimers, news tickers, channel or show banners,
+  "subscribe"/"share" prompts, logos, the episode title. It does not tell you what is being discussed.
+- "(nothing is said in this range)" means nobody speaks here: judge from the frames and the text on screen.
+- "(unknown: this video has no transcript)" means you cannot hear the video, NOT that nothing was said. Never answer
+  NO or PARTLY only because the speech is unknown. Answer NO only when the frames clearly show a different topic or
+  activity; if the frames fit the task (the same subject, or a person speaking in a setting that fits it), answer YES.
+Do not judge whether the task is a good task; only whether it matches what is going on here.
 
 Reply with ONE JSON object:
 {"match": "YES | PARTLY | NO",
