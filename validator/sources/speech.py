@@ -8,7 +8,7 @@ Sources, best first:
 """
 import json, os, threading
 import yt_dlp
-from .. import config
+from .. import config, stopping
 from . import youtube
 
 _model, _model_lock, _dl_lock = None, threading.Lock(), threading.Lock()
@@ -81,20 +81,45 @@ def _whisper():
     return _model
 
 
-def transcribe(vid):
+def _load_audio(path):
+    """The sound as 16 kHz mono samples, decoded with ffmpeg. faster-whisper's own decoder (PyAV) breaks with newer
+    PyAV releases ("open() got an unexpected keyword argument 'metadata_errors'"), so it is not used."""
+    import subprocess
+    import imageio_ffmpeg
+    import numpy as np
+    cmd = [imageio_ffmpeg.get_ffmpeg_exe(), "-nostdin", "-loglevel", "error", "-i", path,
+           "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "-"]
+    raw = subprocess.run(cmd, capture_output=True, check=True).stdout
+    if not raw:
+        raise RuntimeError("ffmpeg found no sound in " + os.path.basename(path))
+    return np.frombuffer(raw, np.int16).astype(np.float32) / 32768.0
+
+
+def _collect(segs, should_stop):
+    """Whisper yields segments one by one as it works: check for Stop between them."""
+    out = []
+    for s in segs:
+        stopping.check(should_stop)
+        out.append(s)
+    return out
+
+
+def transcribe(vid, should_stop=None):
     """Local speech-to-text of the video's audio. Cached in work/whisper/<id>.json."""
     p = os.path.join(config.WHISPER_DIR, vid + ".json")
     if _read(p):
         return _norm_whisper(_read(p)["segments"])
-    audio = download_audio(vid)
+    audio = _load_audio(download_audio(vid))
+    stopping.check(should_stop)
     with _model_lock:  # CPU-bound; one at a time
+        stopping.check(should_stop)  # may have waited for the other job's transcription
         m = _whisper()
         segs, info = m.transcribe(audio, vad_filter=True)
-        segs = list(segs)
+        segs = _collect(segs, should_stop)
         task = "transcribe"
         if info.language != "en" and info.language_probability > 0.6:
             segs, _ = m.transcribe(audio, vad_filter=True, task="translate")  # so the judge can read it
-            segs, task = list(segs), "translate"
+            segs, task = _collect(segs, should_stop), "translate"
     out = {"source": f"whisper-{config.WHISPER_MODEL}" + (f" (translated from {info.language})" if task == "translate" else ""),
            "language": info.language,
            "segments": [{"id": i, "start": round(s.start, 2), "end": round(s.end, 2), "text": s.text.strip()} for i, s in enumerate(segs)]}
@@ -103,11 +128,11 @@ def transcribe(vid):
     return _norm_whisper(out["segments"])
 
 
-def get(vid, run_whisper=False):
+def get(vid, run_whisper=False, should_stop=None):
     """(segments, source). With run_whisper, transcribes locally when nothing is cached."""
     segs, src = cached(vid)
     if segs is None and run_whisper:
-        segs = transcribe(vid)
+        segs = transcribe(vid, should_stop)
         src = (_read(os.path.join(config.WHISPER_DIR, vid + ".json")) or {}).get("source", "whisper")
     return segs, src
 

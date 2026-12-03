@@ -58,7 +58,7 @@ Open http://localhost:8765. Logs: `docker compose logs -f`. Stop: `docker compos
 
 ## Validating
 
-1. On the **Dataset** tab, select videos (tick cards, **20-video sample** or **Random 20**) and click **Validate**.
+1. On the **Dataset** tab, select videos (tick cards, **Select all not validated**, **20-video sample** or **Random 20**) and click **Validate**.
    Jobs run in the background on the **Jobs** tab. For each video it:
    - reads the YouTube title, description and chapters;
    - downloads the video (360p, with sound) once;
@@ -78,6 +78,30 @@ If YouTube asks this computer to slow down ("confirm you're not a bot"), the job
 
 Command line: `python -m validator validate --sample 20` (see `validator/README.md`).
 
+## Sharing the results for review
+
+A reviewer can open the same dashboard, with every verdict, frame, transcript and correction, without an LLM server
+and without the downloaded videos (the player streams from YouTube).
+
+1. When validation is finished, free the disk with **Delete local videos** on the Dataset tab (not "Delete videos +
+   frames": the reviewer needs the frames).
+2. Zip the project, leaving out your settings, downloads and job queue (run in the folder that contains
+   `MTSU-Validation`):
+
+   ```bash
+   zip -r MTSU-Validation-review.zip MTSU-Validation -x "MTSU-Validation/.env" "MTSU-Validation/.git/*" \
+     "MTSU-Validation/work/videos/*" "MTSU-Validation/work/audio/*" "MTSU-Validation/work/models/*" \
+     "MTSU-Validation/work/huggingface/*" "MTSU-Validation/work/queue.json" "MTSU-Validation/work/dashboard.pid" \
+     "*/__pycache__/*"
+   ```
+
+   Never include `.env` (LLM address and key) or `work/queue.json` (it would start your queued jobs on their PC).
+3. The reviewer unzips it and starts the dashboard as in [Quick start](#quick-start): `run_windows.bat` on Windows
+   (when Notepad opens `.env`, just close it: no LLM is needed to review) or `docker compose up -d` on Linux/macOS,
+   then opens http://127.0.0.1:8765. They should not click **Validate** / **Re-validate** (that needs an LLM).
+4. Their ✓/✗ marks, corrections and notes save on their PC (`work/reviews.json`, `output/tasks/`). **Export CSV** on
+   the Dataset tab gives one file with the validator's verdicts and their answers, to send back.
+
 ## Screenshots
 
 ### Dataset
@@ -89,7 +113,7 @@ see how much disk the downloaded videos use (**Local storage**).
 
 ### Selecting videos to validate
 
-Tick cards (or use **Select page**, **20-video sample**, **Random 20**). The bar at the bottom starts the
+Tick cards (or use **Select page**, **Select all not validated** (every video without a verdict; ones already queued are not queued twice), **20-video sample**, **Random 20**). The bar at the bottom starts the
 validation (**Validate N**), with options to re-validate or delete the videos afterwards, and exports the selection
 as CSV.
 
@@ -114,7 +138,9 @@ the match result (green / amber / red) and the suggested correction with **Use a
 ### Jobs
 
 Validations run here in the background, two videos at a time. Each job shows its status (queued, running, done,
-failed) and can be cancelled, retried or removed; jobs continue after a restart.
+failed, stopped) and can be cancelled, retried or removed; jobs continue after a restart. Tick jobs (or **Select
+all**) and click **Stop**: queued jobs leave the queue, and running ones stop within seconds at their next step
+(nothing half-done is saved). A stopped job can be retried later.
 
 ![Jobs tab](docs/screenshots/05-jobs.png)
 

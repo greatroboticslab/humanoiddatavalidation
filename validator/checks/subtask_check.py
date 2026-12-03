@@ -2,7 +2,7 @@
 asks one question: does what is going on here match the task as written? If not, it must give the corrected task."""
 import json, os, time
 from concurrent.futures import ThreadPoolExecutor
-from .. import config, llm
+from .. import config, llm, stopping
 from ..sources import media, speech
 
 SCHEMA = 3  # bump when the result format changes; older results are treated as "not validated"
@@ -16,9 +16,16 @@ MAX_SPEECH_CHARS = 9000
 def ask_subtask(text, title, start, end, frame_paths, spoken_text="", speech_source=None):
     """One judgment: the task + its frames + its speech. Used by judge() and by the planted-error self-test."""
     speech_txt = (spoken_text or "")[:MAX_SPEECH_CHARS]
+    # Two different cases the model must not confuse: the video has a transcript but nobody speaks in this range,
+    # versus there is no transcript at all (then what is said is unknown, not empty).
+    if not speech_source:
+        shown_speech, label = "(unknown: this video has no transcript)", "no transcript"
+    elif not speech_txt:
+        shown_speech, label = "(nothing is said in this range)", f"speech-to-text, source: {speech_source}"
+    else:
+        shown_speech, label = speech_txt, f"speech-to-text, source: {speech_source}"
     a = llm.ask_json(llm.prompt("subtask_check.txt", n=len(frame_paths), start=media.fmt(start), end=media.fmt(end),
-                                title=title, text=text, speech=speech_txt or "(no speech text for this range)",
-                                speech_source=f"speech-to-text, source: {speech_source}" if speech_source and speech_txt else "no transcript available"),
+                                title=title, text=text, speech=shown_speech, speech_source=label),
                      images=frame_paths, max_tokens=400)
     if a.get("match") not in MATCH:
         a["match"] = "NO"
@@ -31,7 +38,7 @@ def ask_subtask(text, title, start, end, frame_paths, spoken_text="", speech_sou
         try:
             a["correct_task"] = llm.ask_json(llm.prompt(
                 "subtask_fix.txt", n=len(frame_paths), start=media.fmt(start), end=media.fmt(end), title=title, text=text,
-                speech=speech_txt or "(none)", issue=a.get("issue") or "it does not match this time range"),
+                speech=speech_txt or ("(nothing is said in this range)" if speech_source else "(unknown: no transcript)"), issue=a.get("issue") or "it does not match this time range"),
                 images=frame_paths, max_tokens=200).get("correct_task", "")
         except llm.LLMError:
             pass
@@ -60,7 +67,7 @@ def counts(subs):
     return {k: sum(1 for s in subs if s.get("match") == k) for k in MATCH}
 
 
-def judge(vid):
+def judge(vid, should_stop=None):
     rec = config.load_record(vid)
     inf = media.info(vid)
     if not inf:
@@ -70,6 +77,7 @@ def judge(vid):
     segs, src = speech.cached(vid)
 
     def one(item):
+        stopping.check(should_stop)  # Stop pressed: skip the LLM calls not started yet (the result is not saved)
         (ti, si), s = item
         pairs = [(t, n) for t, n in inf["subtasks"].get(f"{ti}.{si}", []) if n]
         said = speech.for_subtask(segs, src, s) if segs else ""

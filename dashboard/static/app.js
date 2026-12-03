@@ -69,6 +69,7 @@ function renderDataset() {
       <div class="dataset-filters">
         <input class="search-input" id="ds-search" placeholder="Search videos by title or ID..." value="${esc(S.search)}">
         <button class="filter-btn" data-act="sel-page">Select page</button>
+        <button class="filter-btn" data-act="sel-unvalidated" id="sel-unvalidated" title="Every video without a verdict (videos already in the queue are not queued twice)">Select all not validated</button>
         <button class="filter-btn" data-act="sel-sample" title="The same 20 videos every time (seed 42)">20-video sample</button>
         <button class="filter-btn" data-act="sel-random">Random 20</button>
         <a class="filter-btn" href="/api/export.csv" title="Every validated or reviewed video">Export CSV</a>
@@ -119,6 +120,8 @@ function renderGrid() {
   $('#ds-verdicts').innerHTML = chip('ALL', 'All') + chip('NONE', 'Not validated')
     + Object.entries(VERDICTS).map(([k, m]) => chip(k, m.label, m.color, m.desc)).join('')
     + chip('REVIEWED', 'Reviewed by you', '#16a34a');
+  const su = $('#sel-unvalidated'), nu = unvalidated().length;
+  if (su) { su.innerHTML = `Select all not validated <span class="n">${nu}</span>`; su.disabled = !nu; }
 
   const pages = Math.max(1, Math.ceil(list.length / PER_PAGE));
   S.page = Math.min(S.page, pages);
@@ -151,6 +154,10 @@ function renderGrid() {
     <button class="pagination-btn" data-page="${S.page + 1}" ${S.page === pages ? 'disabled' : ''}>Next</button></div>` : '';
   renderSelectBar();
 }
+
+// every video with no verdict yet (the same count as the "Not validated" filter); ones already queued are selected too,
+// and the Validate button skips them, so nothing is queued twice
+const unvalidated = () => S.videos.filter((v) => !v.verdict).map((v) => v.video_id);
 
 // selected videos that are not already queued or validating
 const toValidate = () => {
@@ -237,18 +244,30 @@ async function pollQueue(force = false) {
 
 function renderJobs() {
   const q = S.queue || { items: [], counts: {} };
-  const rank = { running: 0, queued: 1, error: 2, done: 3 };
+  const rank = { running: 0, queued: 1, stopped: 2, error: 3, done: 4 };
   const items = [...q.items].sort((a, b) => rank[a.status] - rank[b.status]
     || (a.status === 'queued' ? a.added - b.added : (b.finished || b.started || b.added) - (a.finished || a.started || a.added)));
   const c = q.counts;
   const active = new Set(q.items.filter((it) => it.status === 'queued' || it.status === 'running').map((it) => it.video_id));
+  // only queued or running jobs (not already stopping) can be selected and stopped
+  const stoppable = items.filter((it) => (it.status === 'queued' || it.status === 'running') && !it.stop).map((it) => it.id);
+  S.jobSel = new Set([...(S.jobSel || [])].filter((id) => stoppable.includes(id)));
+  const nSel = S.jobSel.size, all = stoppable.length && nSel === stoppable.length;
   $('#page').innerHTML = `<div class="dataset-page jobs-page">
     <h2>Jobs</h2>
-    <p class="subtitle">${c.running || 0} validating · ${c.queued || 0} in queue · ${c.done || 0} done · ${c.error || 0} failed.
+    <p class="subtitle">${c.running || 0} validating · ${c.queued || 0} in queue · ${c.done || 0} done · ${c.error || 0} failed${c.stopped ? ` · ${c.stopped} stopped` : ''}.
       Two videos are validated at a time; each takes about 1–3 minutes. Jobs keep running while you use other pages, and continue after a restart.</p>
-    ${(c.done || c.error) ? '<button class="btn" data-act="queue-clear">Clear finished</button>' : ''}
-    ${items.length ? `<div class="jobs-list">${items.map((it) => `
-      <div class="job ${it.status}">
+    <div class="jobs-toolbar">
+      ${stoppable.length ? `<label class="jobs-select-all" data-act="jobs-select-all"><input type="checkbox" ${all ? 'checked' : ''}> Select all <span class="n">${stoppable.length}</span></label>
+        <button class="btn danger-outline" data-act="jobs-stop" ${nSel ? '' : 'disabled'}
+          title="Queued jobs leave the queue; running ones stop at their next step (nothing half-done is saved)">■ Stop${nSel ? ` ${nSel}` : ''}</button>` : ''}
+      ${(c.done || c.error || c.stopped) ? '<button class="btn" data-act="queue-clear">Clear finished</button>' : ''}
+    </div>
+    ${items.length ? `<div class="jobs-list">${items.map((it) => {
+      const canSel = stoppable.includes(it.id);
+      return `
+      <div class="job ${it.status}${S.jobSel.has(it.id) ? ' selected' : ''}">
+        ${canSel ? `<label class="job-check" data-job-check="${it.id}" title="Select"><input type="checkbox" ${S.jobSel.has(it.id) ? 'checked' : ''}></label>` : '<span class="job-check-space"></span>'}
         <img src="https://img.youtube.com/vi/${esc(it.video_id)}/default.jpg" alt="" loading="lazy">
         <div class="job-main">
           <a href="#/video/${esc(it.video_id)}" class="job-title">${esc(it.title)}</a>
@@ -256,17 +275,32 @@ function renderJobs() {
           ${it.summary ? `<div class="job-summary">${esc(it.summary)}</div>` : ''}${it.error ? `<div class="job-summary vis-issue">${esc(it.error)}</div>` : ''}${waitingJob(it) && it.note ? `<div class="job-summary">${esc(it.note)}</div>` : ''}
         </div>
         <div class="job-side">
-          ${waitingJob(it) ? '<span class="badge queued">Waiting</span>' : it.status === 'running' || it.status === 'queued' ? qbadge(it.status) : it.status === 'error' ? '<span class="badge" style="background:#111827">Failed</span>' : badge(it.verdict)}
+          ${it.stop ? '<span class="badge queued">Stopping<span class="dots"></span></span>'
+            : waitingJob(it) ? '<span class="badge queued">Waiting</span>'
+            : it.status === 'running' || it.status === 'queued' ? qbadge(it.status)
+            : it.status === 'error' ? '<span class="badge" style="background:#111827">Failed</span>'
+            : it.status === 'stopped' ? '<span class="badge queued">Stopped</span>' : badge(it.verdict)}
           <div class="job-actions">
             ${it.status === 'queued' ? `<button class="btn small" data-queue-remove="${it.id}">Cancel</button>` : ''}
-            ${it.status === 'error' || it.status === 'done' ? `${active.has(it.video_id)
+            ${it.status === 'running' && !it.stop ? `<button class="btn small" data-job-stop="${it.id}" title="Stop this job at its next step">Stop</button>` : ''}
+            ${['error', 'done', 'stopped'].includes(it.status) ? `${active.has(it.video_id)
               ? '<button class="btn small" disabled title="This video is already in the queue">Retry</button>'
               : `<button class="btn small" data-queue-retry="${it.id}" title="Validate again">Retry</button>`}
               <button class="btn small" data-queue-remove="${it.id}" title="Remove from this list (the result is kept)">Remove</button>` : ''}
           </div>
         </div>
-      </div>`).join('')}</div>` : '<p class="no-results">No jobs yet. Select videos on the Dataset tab and click Validate.</p>'}
+      </div>`; }).join('')}</div>` : '<p class="no-results">No jobs yet. Select videos on the Dataset tab and click Validate.</p>'}
   </div>`;
+}
+
+async function stopJobs(ids) {
+  try {
+    const r = await postJSON('/api/queue/stop', { ids });
+    toast([r.cancelled ? `${r.cancelled} queued job${r.cancelled > 1 ? 's' : ''} removed from the queue` : '',
+      r.stopping ? `${r.stopping} running job${r.stopping > 1 ? 's' : ''} stopping at the next step` : ''].filter(Boolean).join(' · ') || 'Nothing to stop');
+  } catch (e) { alert('Could not stop: ' + e.message); }
+  S.jobSel = new Set();
+  await pollQueue(true);
 }
 
 /* ---------------- Video page ---------------- */
@@ -657,6 +691,14 @@ document.addEventListener('click', async (e) => {
     S.review.tasks = { ...(S.review.tasks || {}), [k]: 'wrong' };  // replacing it means the original was wrong
     renderTree(); queueSave(); return;
   }
+  if ((x = el('[data-job-check]'))) {
+    e.preventDefault(); e.stopPropagation();
+    const id = x.dataset.jobCheck;
+    S.jobSel = S.jobSel || new Set();
+    S.jobSel.has(id) ? S.jobSel.delete(id) : S.jobSel.add(id);
+    renderJobs(); return;
+  }
+  if ((x = el('[data-job-stop]'))) { x.disabled = true; await stopJobs([x.dataset.jobStop]); return; }
   if ((x = el('[data-queue-remove]'))) {
     try { await api('/api/queue/' + x.dataset.queueRemove, { method: 'DELETE' }); } catch (err) { alert(err.message === 'running' ? 'A running job cannot be stopped.' : err.message); }
     pollQueue(true); return;
@@ -674,6 +716,20 @@ document.addEventListener('click', async (e) => {
   if (!(x = el('[data-act]'))) return;
   const act = x.dataset.act;
   if (act === 'sel-page') { filtered().slice((S.page - 1) * PER_PAGE, S.page * PER_PAGE).forEach((v) => S.selected.add(v.video_id)); renderGrid(); }
+  if (act === 'sel-unvalidated') {
+    const ids = unvalidated();
+    ids.forEach((id) => S.selected.add(id));
+    if (ids.length) {  // show just the selection, so the ticks are visible (most of page 1 is often already done)
+      S.selectedOnly = true; S.filter = 'ALL'; S.search = ''; S.page = 1;
+      const s = $('#ds-search'); if (s) s.value = '';
+    }
+    renderGrid();
+    const todo = toValidate().length, queued = ids.length - todo;
+    toast(!ids.length ? 'Every video is validated'
+      : `Selected all ${ids.length} videos that are not validated yet`
+        + (queued ? ` · ${queued} of them are already in the queue` : '')
+        + (todo ? `. Click <b>Validate ${todo}</b> to queue the rest.` : ': nothing more to queue.'));
+  }
   if (act === 'sel-clear') { S.selected.clear(); S.selectedOnly = false; renderGrid(); }
   if (act === 'sel-random' || act === 'sel-sample') {
     const ids = await api('/api/sample?n=20' + (act === 'sel-sample' ? '&seed=42' : ''));
@@ -685,6 +741,22 @@ document.addEventListener('click', async (e) => {
     S.detail.queue = 'queued';  // shown immediately; the poll refreshes it to "Validating" when a worker picks it up
     $('#info').querySelector('[data-act="validate-one"]').outerHTML = '<button class="btn primary" disabled>In queue</button>';
     enqueue([currentVid], S.detail.final?.stage === 'full');
+  }
+  if (act === 'jobs-select-all') {
+    e.preventDefault();
+    const ids = (S.queue?.items || []).filter((it) => (it.status === 'queued' || it.status === 'running') && !it.stop).map((it) => it.id);
+    S.jobSel = (S.jobSel && S.jobSel.size === ids.length) ? new Set() : new Set(ids);
+    renderJobs(); return;
+  }
+  if (act === 'jobs-stop') {
+    const ids = [...(S.jobSel || [])];
+    if (!ids.length) return;
+    const items = (S.queue?.items || []).filter((it) => S.jobSel.has(it.id));
+    const nq = items.filter((it) => it.status === 'queued').length, nr = items.length - nq;
+    if (!confirm(`Stop ${ids.length} job${ids.length > 1 ? 's' : ''}?\n`
+      + (nq ? `\n• ${nq} queued: removed from the queue` : '') + (nr ? `\n• ${nr} running: stopped at the next step, nothing half-done is saved` : '')
+      + '\n\nResults already finished are kept. You can queue them again later.')) return;
+    await stopJobs(ids); return;
   }
   if (act === 'queue-clear') { await postJSON('/api/queue/clear', {}); pollQueue(true); }
   if (act === 'delete-media' || act === 'delete-media-keep') {
